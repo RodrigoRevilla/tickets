@@ -1,4 +1,4 @@
-import { Component, signal, ChangeDetectorRef, ChangeDetectionStrategy, OnInit, OnDestroy } from '@angular/core';
+import { Component, signal, ChangeDetectorRef, ChangeDetectionStrategy, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { DatePipe } from '@angular/common';
@@ -50,6 +50,13 @@ const MAX_MB = 15;
       @if (t.estado === 'cerrado') {
         <div class="aviso aviso-info" style="margin-bottom:1.25rem">
           Este oficio está <strong>cerrado</strong>. Queda como registro definitivo y no puede editarse ni cambiar de estado.
+        </div>
+      }
+
+      @if (t.estado === 'en_correccion' && t.motivoCorreccion) {
+        <div class="panel-error">
+          <div class="panel-error-cab"><span class="panel-error-ico">⚠</span> Este oficio necesita corrección</div>
+          <p class="panel-error-txt">{{ t.motivoCorreccion }}</p>
         </div>
       }
 
@@ -236,25 +243,36 @@ const MAX_MB = 15;
             <div class="card">
               <div class="card-titulo"><h4 style="margin:0">Cambiar estado</h4></div>
               <div class="card-cuerpo">
-                <div class="campo">
-                  <label for="estado">Nuevo estado</label>
-                  <select id="estado" class="select" [ngModel]="nuevoEstado()" (ngModelChange)="nuevoEstado.set($event)" [disabled]="guardando()">
-                    @for (e of estados; track e.valor) { <option [ngValue]="e.valor">{{ e.etiqueta }}</option> }
-                  </select>
-                </div>
-                <div class="campo" style="margin-bottom:0.75rem">
-                  <label for="nota">Nota (opcional)</label>
-                  <textarea id="nota" class="textarea" style="min-height:70px" maxlength="500"
-                            [ngModel]="nota()" (ngModelChange)="nota.set($event)" [disabled]="guardando()"></textarea>
-                </div>
-                @if (nuevoEstado() === 'cerrado') {
-                  <p class="silencio pequeno" style="margin:0 0 0.6rem">Al cerrar, el oficio queda definitivo y ya no podrá editarse.</p>
+                @if (t.asignadoA !== auth.usuario()?.id) {
+                  <p class="silencio pequeno" style="margin:0">
+                    Primero <strong>toma el oficio</strong> (arriba, en «Atiende») para poder cambiar su estado.
+                  </p>
+                } @else {
+                  <div class="campo">
+                    <label for="estado">Nuevo estado</label>
+                    <select id="estado" class="select" [ngModel]="nuevoEstado()" (ngModelChange)="nuevoEstado.set($event)" [disabled]="guardando()">
+                      @for (e of estados; track e.valor) { <option [ngValue]="e.valor">{{ e.etiqueta }}</option> }
+                    </select>
+                  </div>
+                  <div class="campo" style="margin-bottom:0.75rem">
+                    <label for="nota">
+                      @if (nuevoEstado() === 'en_correccion') {
+                        <span style="color:var(--error)">Describe el error (obligatorio)</span>
+                      } @else { Nota (opcional) }
+                    </label>
+                    <textarea id="nota" class="textarea" style="min-height:70px" maxlength="500"
+                              placeholder="{{ nuevoEstado() === 'en_correccion' ? 'Explica qué está mal para que lo corrijan…' : '' }}"
+                              [ngModel]="nota()" (ngModelChange)="nota.set($event)" [disabled]="guardando()"></textarea>
+                  </div>
+                  @if (nuevoEstado() === 'cerrado') {
+                    <p class="silencio pequeno" style="margin:0 0 0.6rem">Al cerrar, el oficio queda definitivo y ya no podrá editarse.</p>
+                  }
+                  <button class="btn btn-primario" style="width:100%; justify-content:center"
+                          (click)="aplicarEstado(t)" [disabled]="guardando() || nuevoEstado() === t.estado">
+                    @if (guardando()) { <span class="spinner"></span> Guardando… }
+                    @else { Actualizar estado }
+                  </button>
                 }
-                <button class="btn btn-primario" style="width:100%; justify-content:center"
-                        (click)="aplicarEstado(t)" [disabled]="guardando() || nuevoEstado() === t.estado">
-                  @if (guardando()) { <span class="spinner"></span> Guardando… }
-                  @else { Actualizar estado }
-                </button>
               </div>
             </div>
           }
@@ -337,6 +355,10 @@ const MAX_MB = 15;
     .punto { width: 9px; height: 9px; border-radius: 50%; background: var(--azul-500); margin-top: 5px; flex: none; box-shadow: 0 0 0 3px var(--azul-050); }
     .dato { display: flex; align-items: center; justify-content: space-between; padding: 0.4rem 0; border-bottom: var(--linea); }
     .dato:last-child { border-bottom: none; }
+    .panel-error { margin-bottom: 1.25rem; background: #fde7e7; border: 1px solid #f0b4b4; border-left: 6px solid var(--error); border-radius: var(--radio); padding: 1.1rem 1.3rem; }
+    .panel-error-cab { display: flex; align-items: center; gap: 0.55rem; font-weight: 800; font-size: 1.15rem; color: #a3161d; margin-bottom: 0.4rem; }
+    .panel-error-ico { font-size: 1.35rem; line-height: 1; }
+    .panel-error-txt { margin: 0; font-size: 1.05rem; line-height: 1.5; color: #4a1113; white-space: pre-wrap; }
     .visor-overlay { position: fixed; inset: 0; z-index: 50; background: rgba(15, 23, 42, 0.72); display: flex; align-items: center; justify-content: center; padding: 2vh 2vw; }
     .visor-caja { background: #fff; border-radius: var(--radio); width: 96vw; height: 96vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,0.4); }
     .visor-barra { display: flex; align-items: center; justify-content: space-between; padding: 0.6rem 1rem; border-bottom: var(--linea); flex: none; }
@@ -557,6 +579,15 @@ export class TicketDetalle implements OnInit, OnDestroy {
 
   aplicarEstado(t: Ticket): void {
     if (this.guardando() || this.nuevoEstado() === t.estado) return;
+    if (t.asignadoA !== this.auth.usuario()?.id) {
+      this.error.set('Primero debes tomar el oficio para cambiar su estado.');
+      return;
+    }
+    if (this.nuevoEstado() === 'en_correccion' && !this.nota().trim()) {
+      this.error.set('Debes describir el error antes de mandar el oficio a corrección.');
+      return;
+    }
+    this.error.set('');
     this.guardando.set(true);
     this.ticketsSrv.cambiarEstado(this.id, this.nuevoEstado(), this.nota().trim()).subscribe({
       next: (resp) => {
@@ -690,6 +721,15 @@ export class TicketDetalle implements OnInit, OnDestroy {
       this.visorRaw = '';
     }
     this.visorUrl.set(null);
+  }
+
+  @HostListener('document:keydown.escape')
+  alPresionarEscape(): void {
+    if (this.visorUrl()) {
+      this.cerrarVisor();
+    } else if (this.mostrarEliminar()) {
+      this.cerrarEliminar();
+    }
   }
 
   descargar(a: Archivo): void {

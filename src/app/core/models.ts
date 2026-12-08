@@ -68,6 +68,7 @@ export interface Ticket {
   recepcion: 'pendiente' | 'recibido';
   recibidoEn: string | null;
   recibidoPorNombre: string;
+  motivoCorreccion: string;
 }
 
 export interface GrupoEntrega {

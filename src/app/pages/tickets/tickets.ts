@@ -24,8 +24,8 @@ const POLL_MS = 20000;
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
  <div style="margin-bottom:1rem">
-      <h2 style="margin-bottom:0.15rem">Tickets</h2>
-      <p class="silencio pequeno" style="margin:0">Trámites documentales registrados.</p>
+      <h2 style="margin-bottom:0.15rem">Oficios</h2>
+      <p class="silencio pequeno" style="margin:0">Trámites documentales registrados. Usa el filtro de estado para ver los atendidos (cerrados).</p>
     </div>
 
     <a class="cta-nuevo" routerLink="/tickets/nuevo">

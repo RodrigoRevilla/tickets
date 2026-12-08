@@ -1,4 +1,4 @@
-import { Component, signal, ChangeDetectorRef, ChangeDetectionStrategy, OnInit, OnDestroy } from '@angular/core';
+import { Component, signal, ChangeDetectorRef, ChangeDetectionStrategy, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -212,6 +212,15 @@ export class CurpDetalle implements OnInit, OnDestroy {
       this.visorRaw = '';
     }
     this.visorUrl.set(null);
+  }
+
+  @HostListener('document:keydown.escape')
+  alPresionarEscape(): void {
+    if (this.visorUrl()) {
+      this.cerrarVisor();
+    } else if (this.mostrarEliminar()) {
+      this.cerrarEliminar();
+    }
   }
 
   descargar(a: Archivo): void {

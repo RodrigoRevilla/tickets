@@ -11,7 +11,11 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/shell/shell').then((m) => m.Shell),
     canActivate: [authGuard],
     children: [
-      { path: '', pathMatch: 'full', redirectTo: 'tickets' },
+      { path: '', pathMatch: 'full', redirectTo: 'inicio' },
+      {
+        path: 'inicio',
+        loadComponent: () => import('./pages/inicio/inicio').then((m) => m.Inicio),
+      },
       {
         path: 'tickets',
         loadComponent: () => import('./pages/tickets/tickets').then((m) => m.Tickets),
@@ -21,11 +25,6 @@ export const routes: Routes = [
         path: 'tickets/nuevo',
         loadComponent: () =>
           import('./pages/nuevo-ticket/nuevo-ticket').then((m) => m.NuevoTicket),
-      },
-      {
-        path: 'atendidos',
-        loadComponent: () => import('./pages/atendidos/atendidos').then((m) => m.Atendidos),
-        canActivate: [rolGuard(['admin', 'oficialia'])],
       },
       {
         path: 'entrega',
