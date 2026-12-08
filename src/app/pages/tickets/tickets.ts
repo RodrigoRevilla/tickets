@@ -23,13 +23,21 @@ const POLL_MS = 20000;
   imports: [FormsModule, RouterLink, DatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="fila-entre" style="margin-bottom:1.25rem">
-      <div>
-        <h2 style="margin-bottom:0.15rem">Tickets</h2>
-        <p class="silencio pequeno" style="margin:0">Trámites documentales registrados.</p>
-      </div>
-      <a class="btn btn-primario" routerLink="/tickets/nuevo">+ Nuevo ticket</a>
+ <div style="margin-bottom:1rem">
+      <h2 style="margin-bottom:0.15rem">Tickets</h2>
+      <p class="silencio pequeno" style="margin:0">Trámites documentales registrados.</p>
     </div>
+
+    <a class="cta-nuevo" routerLink="/tickets/nuevo">
+      <span class="cta-mas">+</span>
+      <span class="cta-txt">
+        <span class="cta-titulo">Iniciar un nuevo trámite</span>
+        <span class="cta-sub">Da clic aquí para registrar un ticket y adjuntar sus documentos</span>
+      </span>
+      <span class="cta-flecha">→</span>
+    </a>
+
+    <p class="silencio pequeno filtros-titulo">Lo de abajo es solo para buscar y filtrar trámites ya registrados.</p>
 
     <div class="card" style="margin-bottom:1.25rem">
       <div class="card-cuerpo filtros">
@@ -119,13 +127,22 @@ const POLL_MS = 20000;
     </div>
   `,
   styles: `
-    .filtros { display: flex; gap: 1rem; align-items: flex-end; flex-wrap: wrap; }
-    .punto-vivo { width: 8px; height: 8px; border-radius: 50%; background: var(--exito); display: inline-block; box-shadow: 0 0 0 0 rgba(21,128,61,0.5); animation: latido 2s infinite; }
-    @keyframes latido {
-      0% { box-shadow: 0 0 0 0 rgba(21,128,61,0.45); }
-      70% { box-shadow: 0 0 0 6px rgba(21,128,61,0); }
-      100% { box-shadow: 0 0 0 0 rgba(21,128,61,0); }
+    .cta-nuevo {
+      display: flex; align-items: center; gap: 1rem;
+      background: linear-gradient(135deg, var(--azul-600), var(--azul-700));
+      color: #fff; padding: 1.15rem 1.4rem; border-radius: var(--radio);
+      box-shadow: var(--sombra-fuerte); margin-bottom: 1rem;
+      transition: transform 0.12s, box-shadow 0.12s;
     }
+    .cta-nuevo:hover { text-decoration: none; color: #fff; transform: translateY(-2px); box-shadow: 0 12px 34px rgba(16,34,46,0.22); }
+    .cta-mas { font-size: 2rem; font-weight: 800; line-height: 1; width: 52px; height: 52px; flex: none; display: grid; place-items: center; background: rgba(255,255,255,0.18); border-radius: 12px; }
+    .cta-txt { display: flex; flex-direction: column; flex: 1; }
+    .cta-titulo { font-size: 1.2rem; font-weight: 700; }
+    .cta-sub { font-size: 0.88rem; color: #dbe8f3; margin-top: 0.15rem; }
+    .cta-flecha { font-size: 1.6rem; opacity: 0.85; flex: none; }
+    .filtros-titulo { margin: 0 0 0.4rem 0.15rem; }
+    @media (max-width: 560px) { .cta-sub { display: none; } .cta-titulo { font-size: 1.05rem; } }
+    .filtros { display: flex; gap: 1rem; align-items: flex-end; flex-wrap: wrap; }
   `,
 })
 export class Tickets implements OnInit, OnDestroy {

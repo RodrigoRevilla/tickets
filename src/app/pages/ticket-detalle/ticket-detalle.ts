@@ -3,9 +3,15 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { DatePipe } from '@angular/common';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { interval, merge, fromEvent, EMPTY, Subscription } from 'rxjs';
+import { filter, switchMap, catchError } from 'rxjs/operators';
 import { TicketsService } from '../../core/tickets';
+import { UsuariosService } from '../../core/usuarios';
 import { AuthService } from '../../core/auth';
-import { Ticket, Archivo, BitacoraEntrada, EstadoTicket, ESTADOS } from '../../core/models';
+import { Ticket, Archivo, BitacoraEntrada, Comentario, Usuario, EstadoTicket, ESTADOS } from '../../core/models';
+
+const POLL_MS = 15000;
+const MAX_MB = 15;
 
 @Component({
   selector: 'app-ticket-detalle',
@@ -13,6 +19,14 @@ import { Ticket, Archivo, BitacoraEntrada, EstadoTicket, ESTADOS } from '../../c
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <a class="btn btn-fantasma btn-sm" (click)="volver()" style="margin-bottom:0.75rem">← Tickets</a>
+
+    @if (avisoArchivo()) {
+      <div class="aviso-grande">
+        <span class="aviso-grande-ico">⚠</span>
+        <span>{{ avisoArchivo() }}</span>
+        <button class="aviso-grande-x" (click)="avisoArchivo.set('')">✕</button>
+      </div>
+    }
 
     @if (cargando()) {
       <div class="card"><div class="vacio"><span class="spinner" style="border-color:var(--gris-300); border-top-color:var(--azul-600)"></span></div></div>
@@ -25,9 +39,9 @@ import { Ticket, Archivo, BitacoraEntrada, EstadoTicket, ESTADOS } from '../../c
             <h2 class="mono" style="margin:0">{{ t.folio }}</h2>
             <span class="badge badge-{{ t.estado }}">{{ etiquetaEstado(t.estado) }}</span>
           </div>
-          <p style="margin:0.35rem 0 0; font-size:1.05rem">{{ t.asunto }}</p>
+          <p style="margin:0.35rem 0 0; font-size:1.05rem">{{ t.tipoNombre }}</p>
           <p class="silencio pequeno" style="margin:0.15rem 0 0">
-            {{ t.tipoNombre }} · Creado por {{ t.creadoPorNombre }} · {{ t.creadoEn | date:'dd/MM/yyyy HH:mm' }}
+            Creado por {{ t.creadoPorNombre }} · {{ t.creadoEn | date:'dd/MM/yyyy HH:mm' }}
             @if (t.oficialiaNombre) { · {{ t.oficialiaNombre }} }
           </p>
         </div>
@@ -45,23 +59,40 @@ import { Ticket, Archivo, BitacoraEntrada, EstadoTicket, ESTADOS } from '../../c
             <div class="card" style="border-color:var(--correccion-bg)">
               <div class="card-titulo"><h4 style="margin:0">Corrección del oficio</h4></div>
               <div class="card-cuerpo">
-                <div class="campo">
-                  <label for="easunto">Asunto</label>
-                  <input id="easunto" class="input" [ngModel]="editAsunto()" (ngModelChange)="editAsunto.set($event)" [disabled]="guardandoTexto()" />
-                </div>
-                <div class="campo" style="margin-bottom:0.75rem">
-                  <label for="edesc">Descripción</label>
-                  <textarea id="edesc" class="textarea" style="min-height:90px" [ngModel]="editDescripcion()" (ngModelChange)="editDescripcion.set($event)" [disabled]="guardandoTexto()"></textarea>
-                </div>
-                <button class="btn btn-primario" (click)="guardarTexto()" [disabled]="guardandoTexto() || !editAsunto().trim()">
+                @if (t.cadenasRequeridas >= 1) {
+                  <div class="campo" style="margin-bottom:0.75rem">
+                    <label for="ecad1">{{ t.cadenasRequeridas === 2 ? 'Cadena 1' : 'Cadena' }}</label>
+                    <input id="ecad1" class="input mono" type="text" inputmode="numeric" maxlength="20"
+                           [ngModel]="editCadena1()" (ngModelChange)="editCadena1.set(soloDigitos($event))" [disabled]="guardandoTexto()" />
+                    @if (editCadena1() && !cadenaOk(editCadena1())) {
+                      <span class="ayuda" style="color:var(--error)">20 dígitos ({{ editCadena1().length }}/20).</span>
+                    }
+                  </div>
+                }
+                @if (t.cadenasRequeridas === 2) {
+                  <div class="campo" style="margin-bottom:0.75rem">
+                    <label for="ecad2">Cadena 2</label>
+                    <input id="ecad2" class="input mono" type="text" inputmode="numeric" maxlength="20"
+                           [ngModel]="editCadena2()" (ngModelChange)="editCadena2.set(soloDigitos($event))" [disabled]="guardandoTexto()" />
+                    @if (editCadena2() && !cadenaOk(editCadena2())) {
+                      <span class="ayuda" style="color:var(--error)">20 dígitos ({{ editCadena2().length }}/20).</span>
+                    }
+                  </div>
+                }
+                <button class="btn btn-primario" (click)="guardarTexto()" [disabled]="guardandoTexto() || !cadenasEdicionOk(t)">
                   @if (guardandoTexto()) { <span class="spinner"></span> Guardando… }
                   @else { Guardar corrección }
                 </button>
               </div>
             </div>
-          } @else if (t.descripcion) {
-            <div class="card"><div class="card-titulo"><h4 style="margin:0">Descripción</h4></div>
-              <div class="card-cuerpo" style="white-space:pre-wrap">{{ t.descripcion }}</div></div>
+          } @else if (t.cadenasRequeridas >= 1) {
+            <div class="card"><div class="card-titulo"><h4 style="margin:0">{{ t.cadenasRequeridas === 2 ? 'Cadenas' : 'Cadena' }}</h4></div>
+              <div class="card-cuerpo">
+                <div class="dato"><span class="silencio">{{ t.cadenasRequeridas === 2 ? 'Cadena 1' : 'Cadena' }}</span><span class="mono negrita">{{ t.cadena1 || '—' }}</span></div>
+                @if (t.cadenasRequeridas === 2) {
+                  <div class="dato"><span class="silencio">Cadena 2</span><span class="mono negrita">{{ t.cadena2 || '—' }}</span></div>
+                }
+              </div></div>
           }
 
           <div class="card">
@@ -72,7 +103,7 @@ import { Ticket, Archivo, BitacoraEntrada, EstadoTicket, ESTADOS } from '../../c
                   @if (subiendo()) { <span class="spinner" style="border-color:var(--gris-300); border-top-color:var(--azul-600)"></span> Subiendo… }
                   @else { + Agregar PDF }
                 </button>
-                <input #entrada type="file" accept="application/pdf" multiple hidden (change)="onArchivos($event)" />
+                <input #entrada type="file" accept="application/pdf" hidden (change)="onArchivos($event)" />
               }
             </div>
             @if (archivos().length === 0) {
@@ -108,6 +139,46 @@ import { Ticket, Archivo, BitacoraEntrada, EstadoTicket, ESTADOS } from '../../c
           </div>
 
           <div class="card">
+            <div class="card-titulo fila-entre">
+              <h4 style="margin:0">Conversación</h4>
+              <span class="punto-vivo" title="Se actualiza automáticamente"></span>
+            </div>
+            <div class="card-cuerpo">
+              <div class="chat">
+                @if (comentarios().length === 0) {
+                  <p class="silencio pequeno" style="margin:0">Aún no hay mensajes en este oficio.</p>
+                } @else {
+                  @for (c of comentarios(); track c.id) {
+                    <div class="msg" [class.mio]="esMio(c)">
+                      <div class="burbuja">
+                        <div class="msg-meta">
+                          <span class="negrita">{{ c.usuarioNombre }}</span>
+                          <span class="rol">{{ c.usuarioRol === 'admin' ? 'Admin' : 'Oficialía' }}</span>
+                          <span class="silencio">{{ c.creadoEn | date:'dd/MM/yy HH:mm' }}</span>
+                        </div>
+                        <div class="msg-cuerpo">{{ c.cuerpo }}</div>
+                      </div>
+                    </div>
+                  }
+                }
+              </div>
+
+              @if (t.estado !== 'cerrado') {
+                <div class="chat-entrada">
+                  <textarea class="textarea" style="min-height:52px" placeholder="Escribe un mensaje…" maxlength="2000"
+                            [ngModel]="mensaje()" (ngModelChange)="mensaje.set($event)" [disabled]="enviandoMsg()"></textarea>
+                  <button class="btn btn-primario" (click)="enviar()" [disabled]="enviandoMsg() || !mensaje().trim()">
+                    @if (enviandoMsg()) { <span class="spinner"></span> }
+                    @else { Enviar }
+                  </button>
+                </div>
+              } @else {
+                <p class="silencio pequeno" style="margin:0.75rem 0 0">El oficio está cerrado. La conversación queda como historial de solo lectura.</p>
+              }
+            </div>
+          </div>
+
+          <div class="card">
             <div class="card-titulo"><h4 style="margin:0">Bitácora</h4></div>
             <div class="card-cuerpo">
               @if (bitacora().length === 0) { <p class="silencio pequeno" style="margin:0">Sin movimientos.</p> }
@@ -129,6 +200,38 @@ import { Ticket, Archivo, BitacoraEntrada, EstadoTicket, ESTADOS } from '../../c
         </div>
 
         <div class="espaciado">
+          <div class="card">
+            <div class="card-titulo"><h4 style="margin:0">Atiende</h4></div>
+            <div class="card-cuerpo">
+              <p style="margin:0 0 0.5rem">
+                @if (t.asignadoNombre) { <span class="negrita">{{ t.asignadoNombre }}</span> }
+                @else { <span class="silencio">Nadie lo ha tomado aún.</span> }
+              </p>
+              @if (auth.tieneRol('admin') && t.estado !== 'cerrado') {
+                <div class="fila" style="gap:0.5rem; flex-wrap:wrap">
+                  @if (t.asignadoA !== auth.usuario()?.id) {
+                    <button class="btn btn-primario btn-sm" (click)="asignar(auth.usuario()!.id)" [disabled]="asignando()">Tomar yo</button>
+                  }
+                  @if (t.asignadoA === auth.usuario()?.id) {
+                    <button class="btn btn-neutro btn-sm" (click)="asignar(null)" [disabled]="asignando()">Soltar</button>
+                  }
+                </div>
+                @if (admins().length > 0) {
+                  <div class="fila" style="gap:0.5rem; margin-top:0.6rem; align-items:flex-end">
+                    <div class="campo" style="margin:0; flex:1">
+                      <label for="reasig">Reasignar a</label>
+                      <select id="reasig" class="select" [ngModel]="reasignarA()" (ngModelChange)="reasignarA.set($event)" [disabled]="asignando()">
+                        <option [ngValue]="null">Elegir…</option>
+                        @for (a of admins(); track a.id) { <option [ngValue]="a.id">{{ a.nombre }}</option> }
+                      </select>
+                    </div>
+                    <button class="btn btn-neutro btn-sm" (click)="asignar(reasignarA())" [disabled]="asignando() || !reasignarA()">Asignar</button>
+                  </div>
+                }
+              }
+            </div>
+          </div>
+
           @if (auth.tieneRol('admin') && t.estado !== 'cerrado') {
             <div class="card">
               <div class="card-titulo"><h4 style="margin:0">Cambiar estado</h4></div>
@@ -163,6 +266,16 @@ import { Ticket, Archivo, BitacoraEntrada, EstadoTicket, ESTADOS } from '../../c
               <div class="dato"><span class="silencio">Actualizado</span><span>{{ t.actualizadoEn | date:'dd/MM/yy HH:mm' }}</span></div>
             </div>
           </div>
+
+          @if (auth.tieneRol('admin')) {
+            <div class="card zona-peligro">
+              <div class="card-titulo"><h4 style="margin:0; color:var(--error)">Zona de riesgo</h4></div>
+              <div class="card-cuerpo">
+                <p class="silencio pequeno" style="margin:0 0 0.6rem">Eliminar es permanente y solo para solicitudes registradas por error.</p>
+                <button class="btn btn-peligro" style="width:100%; justify-content:center" (click)="abrirEliminar()">Eliminar oficio</button>
+              </div>
+            </div>
+          }
         </div>
       </div>
 
@@ -177,11 +290,48 @@ import { Ticket, Archivo, BitacoraEntrada, EstadoTicket, ESTADOS } from '../../c
           </div>
         </div>
       }
+
+      @if (mostrarEliminar()) {
+        <div class="modal-overlay" (click)="cerrarEliminar()">
+          <div class="modal-caja" (click)="$event.stopPropagation()">
+            <h3 style="margin:0 0 0.35rem; color:var(--error)">Eliminar oficio {{ t.folio }}</h3>
+            <p class="silencio pequeno" style="margin:0 0 1rem">Esta acción es permanente: se borrarán el oficio y sus documentos. Quedará un registro de quién lo eliminó y por qué. Completa los tres pasos para continuar.</p>
+
+            @if (errorEliminar()) { <div class="aviso aviso-error" style="margin-bottom:0.85rem">{{ errorEliminar() }}</div> }
+
+            <label class="chk">
+              <input type="checkbox" [ngModel]="confirmaPermanente()" (ngModelChange)="confirmaPermanente.set($event)" [disabled]="eliminando()" />
+              <span>Entiendo que esta acción es permanente y no se puede deshacer.</span>
+            </label>
+
+            <div class="campo" style="margin:0.85rem 0 0">
+              <label for="folioc">Escribe el folio exacto para confirmar: <span class="mono negrita">{{ t.folio }}</span></label>
+              <input id="folioc" class="input mono" [ngModel]="folioConfirma()" (ngModelChange)="folioConfirma.set($event)" [disabled]="eliminando()" placeholder="{{ t.folio }}" />
+            </div>
+
+            <div class="campo" style="margin:0.85rem 0 0">
+              <label for="motivo">Motivo de la eliminación</label>
+              <textarea id="motivo" class="textarea" style="min-height:70px" maxlength="500" [ngModel]="motivoEliminar()" (ngModelChange)="motivoEliminar.set($event)" [disabled]="eliminando()" placeholder="Ej. solicitud duplicada, capturada por error…"></textarea>
+            </div>
+
+            <div class="fila" style="gap:0.5rem; justify-content:flex-end; margin-top:1.1rem">
+              <button class="btn btn-neutro" (click)="cerrarEliminar()" [disabled]="eliminando()">Cancelar</button>
+              <button class="btn btn-peligro" (click)="confirmarEliminar(t)" [disabled]="eliminando() || !puedeEliminar(t)">
+                @if (eliminando()) { <span class="spinner"></span> Eliminando… }
+                @else { Eliminar definitivamente }
+              </button>
+            </div>
+          </div>
+        </div>
+      }
     }
   `,
   styles: `
     .rejilla { display: grid; grid-template-columns: 1fr 320px; gap: 1.25rem; align-items: start; }
     @media (max-width: 860px) { .rejilla { grid-template-columns: 1fr; } }
+    .aviso-grande { display: flex; align-items: center; gap: 0.75rem; background: var(--error); color: #fff; font-size: 1.15rem; font-weight: 700; padding: 1rem 1.2rem; border-radius: var(--radio); margin-bottom: 1rem; box-shadow: var(--sombra-fuerte); }
+    .aviso-grande-ico { font-size: 1.6rem; line-height: 1; flex: none; }
+    .aviso-grande-x { margin-left: auto; background: transparent; border: 0; color: #fff; font-size: 1.1rem; cursor: pointer; }
     .linea-tiempo { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.9rem; }
     .linea-tiempo li { display: flex; gap: 0.7rem; }
     .punto { width: 9px; height: 9px; border-radius: 50%; background: var(--azul-500); margin-top: 5px; flex: none; box-shadow: 0 0 0 3px var(--azul-050); }
@@ -191,36 +341,73 @@ import { Ticket, Archivo, BitacoraEntrada, EstadoTicket, ESTADOS } from '../../c
     .visor-caja { background: #fff; border-radius: var(--radio); width: 96vw; height: 96vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,0.4); }
     .visor-barra { display: flex; align-items: center; justify-content: space-between; padding: 0.6rem 1rem; border-bottom: var(--linea); flex: none; }
     .visor-marco { flex: 1; width: 100%; border: 0; display: block; }
+    .zona-peligro { border-color: #f3c9c9; }
+    .btn-peligro { background: var(--error); color: #fff; }
+    .btn-peligro:hover:not(:disabled) { background: #a81f1f; }
+    .modal-overlay { position: fixed; inset: 0; z-index: 60; background: rgba(15,23,42,0.72); display: flex; align-items: center; justify-content: center; padding: 1rem; }
+    .modal-caja { background: #fff; border-radius: var(--radio); width: 100%; max-width: 480px; padding: 1.4rem; box-shadow: 0 20px 60px rgba(0,0,0,0.4); }
+    .chk { display: flex; gap: 0.55rem; align-items: flex-start; font-size: 0.9rem; cursor: pointer; }
+    .chk input { margin-top: 0.2rem; }
+    .punto-vivo { width: 8px; height: 8px; border-radius: 50%; background: var(--exito); display: inline-block; box-shadow: 0 0 0 0 rgba(21,128,61,0.5); animation: latido 2s infinite; }
+    @keyframes latido { 0% { box-shadow: 0 0 0 0 rgba(21,128,61,0.45); } 70% { box-shadow: 0 0 0 6px rgba(21,128,61,0); } 100% { box-shadow: 0 0 0 0 rgba(21,128,61,0); } }
+    .chat { display: flex; flex-direction: column; gap: 0.6rem; max-height: 360px; overflow-y: auto; padding-right: 0.25rem; }
+    .msg { display: flex; }
+    .msg.mio { justify-content: flex-end; }
+    .burbuja { max-width: 78%; background: var(--gris-100); border: var(--linea); border-radius: 12px; padding: 0.5rem 0.7rem; }
+    .msg.mio .burbuja { background: var(--azul-050); border-color: #cfdbfa; }
+    .msg-meta { display: flex; gap: 0.5rem; align-items: baseline; font-size: 0.72rem; margin-bottom: 0.2rem; flex-wrap: wrap; }
+    .msg-meta .rol { color: var(--azul-600); font-weight: 600; }
+    .msg-cuerpo { white-space: pre-wrap; font-size: 0.9rem; }
+    .chat-entrada { display: flex; gap: 0.5rem; align-items: flex-end; margin-top: 0.75rem; }
+    .chat-entrada .textarea { flex: 1; }
   `,
 })
 export class TicketDetalle implements OnInit, OnDestroy {
   protected ticket = signal<Ticket | null>(null);
   protected archivos = signal<Archivo[]>([]);
   protected bitacora = signal<BitacoraEntrada[]>([]);
+  protected comentarios = signal<Comentario[]>([]);
   protected cargando = signal(true);
   protected error = signal('');
+  protected avisoArchivo = signal('');
 
   protected nuevoEstado = signal<EstadoTicket>('abierto');
   protected nota = signal('');
   protected guardando = signal(false);
   protected subiendo = signal(false);
 
-  protected editAsunto = signal('');
-  protected editDescripcion = signal('');
+  protected editCadena1 = signal('');
+  protected editCadena2 = signal('');
   protected guardandoTexto = signal(false);
   protected reemplazandoId = signal<number | null>(null);
+
+  protected mensaje = signal('');
+  protected enviandoMsg = signal(false);
+
+  protected asignando = signal(false);
+  protected admins = signal<Usuario[]>([]);
+  protected reasignarA = signal<number | null>(null);
 
   protected visorUrl = signal<SafeResourceUrl | null>(null);
   protected visorNombre = signal('');
   private visorRaw = '';
 
+  protected mostrarEliminar = signal(false);
+  protected confirmaPermanente = signal(false);
+  protected folioConfirma = signal('');
+  protected motivoEliminar = signal('');
+  protected eliminando = signal(false);
+  protected errorEliminar = signal('');
+
   protected readonly estados = ESTADOS;
   private id = 0;
+  private polling?: Subscription;
 
   constructor(
     private ruta: ActivatedRoute,
     private router: Router,
     private ticketsSrv: TicketsService,
+    private usuariosSrv: UsuariosService,
     protected auth: AuthService,
     private sanitizer: DomSanitizer,
     private cdr: ChangeDetectorRef,
@@ -228,10 +415,22 @@ export class TicketDetalle implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.id = Number(this.ruta.snapshot.paramMap.get('id'));
-    this.cargar();
+    this.cargar(true);
+    if (this.auth.tieneRol('admin')) {
+      this.usuariosSrv.listar().subscribe({
+        next: (resp) => {
+          if (resp.ok && resp.data) {
+            this.admins.set(resp.data.filter((u) => u.rol === 'admin' && u.activo && u.id !== this.auth.usuario()?.id));
+          }
+          this.cdr.detectChanges();
+        },
+      });
+    }
+    this.iniciarPolling();
   }
 
   ngOnDestroy(): void {
+    this.polling?.unsubscribe();
     if (this.visorRaw) URL.revokeObjectURL(this.visorRaw);
   }
 
@@ -243,31 +442,113 @@ export class TicketDetalle implements OnInit, OnDestroy {
     return t.estado === 'en_correccion';
   }
 
+  esMio(c: Comentario): boolean {
+    return c.usuarioId === this.auth.usuario()?.id;
+  }
+
+  soloDigitos(v: string): string {
+    return (v || '').replace(/\D/g, '').slice(0, 20);
+  }
+
+  cadenaOk(v: string): boolean {
+    return /^[0-9]{20}$/.test(v);
+  }
+
+  cadenasEdicionOk(t: Ticket): boolean {
+    if (t.cadenasRequeridas >= 1 && !this.cadenaOk(this.editCadena1())) return false;
+    if (t.cadenasRequeridas === 2 && !this.cadenaOk(this.editCadena2())) return false;
+    return true;
+  }
+
   tamano(bytes: number): string {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
     return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   }
 
-  private cargar(): void {
-    this.cargando.set(true);
+  private aplicarDetalle(d: { ticket: Ticket; archivos: Archivo[]; bitacora: BitacoraEntrada[]; comentarios: Comentario[] }, inicial: boolean): void {
+    this.ticket.set(d.ticket);
+    this.archivos.set(d.archivos);
+    this.bitacora.set(d.bitacora);
+    this.comentarios.set(d.comentarios);
+    if (inicial) {
+      this.nuevoEstado.set(d.ticket.estado);
+      this.editCadena1.set(d.ticket.cadena1);
+      this.editCadena2.set(d.ticket.cadena2);
+    }
+  }
+
+  private cargar(inicial: boolean): void {
+    if (inicial) this.cargando.set(true);
     this.ticketsSrv.detalle(this.id).subscribe({
       next: (resp) => {
         this.cargando.set(false);
-        if (resp.ok && resp.data) {
-          this.ticket.set(resp.data.ticket);
-          this.archivos.set(resp.data.archivos);
-          this.bitacora.set(resp.data.bitacora);
-          this.nuevoEstado.set(resp.data.ticket.estado);
-          this.editAsunto.set(resp.data.ticket.asunto);
-          this.editDescripcion.set(resp.data.ticket.descripcion);
-        } else {
-          this.error.set(resp.error?.message ?? 'No se pudo cargar el ticket.');
-        }
+        if (resp.ok && resp.data) this.aplicarDetalle(resp.data, inicial);
+        else this.error.set(resp.error?.message ?? 'No se pudo cargar el ticket.');
         this.cdr.detectChanges();
       },
       error: (err) => {
         this.cargando.set(false);
+        this.error.set(err?.error?.error?.message ?? 'No hay conexión con el servidor.');
+        this.cdr.detectChanges();
+      },
+    });
+  }
+
+  private iniciarPolling(): void {
+    this.polling = merge(interval(POLL_MS), fromEvent(document, 'visibilitychange'))
+      .pipe(
+        filter(() => !document.hidden),
+        switchMap(() => this.ticketsSrv.detalle(this.id).pipe(catchError(() => EMPTY))),
+      )
+      .subscribe((resp) => {
+        if (resp.ok && resp.data) {
+          this.aplicarDetalle(resp.data, false);
+          this.cdr.detectChanges();
+        }
+      });
+  }
+
+  asignar(asignadoA: number | null): void {
+    if (this.asignando()) return;
+    this.asignando.set(true);
+    this.error.set('');
+    this.ticketsSrv.asignar(this.id, asignadoA).subscribe({
+      next: (resp) => {
+        this.asignando.set(false);
+        if (resp.ok && resp.data) {
+          this.ticket.set(resp.data);
+          this.reasignarA.set(null);
+        } else {
+          this.error.set(resp.error?.message ?? 'No se pudo actualizar la asignación.');
+        }
+        this.cdr.detectChanges();
+      },
+      error: (err) => {
+        this.asignando.set(false);
+        this.error.set(err?.error?.error?.message ?? 'No hay conexión con el servidor.');
+        this.cdr.detectChanges();
+      },
+    });
+  }
+
+  enviar(): void {
+    if (this.enviandoMsg() || !this.mensaje().trim()) return;
+    this.enviandoMsg.set(true);
+    this.error.set('');
+    this.ticketsSrv.comentar(this.id, this.mensaje().trim()).subscribe({
+      next: (resp) => {
+        this.enviandoMsg.set(false);
+        if (resp.ok && resp.data) {
+          this.comentarios.set(resp.data);
+          this.mensaje.set('');
+        } else {
+          this.error.set(resp.error?.message ?? 'No se pudo enviar el mensaje.');
+        }
+        this.cdr.detectChanges();
+      },
+      error: (err) => {
+        this.enviandoMsg.set(false);
         this.error.set(err?.error?.error?.message ?? 'No hay conexión con el servidor.');
         this.cdr.detectChanges();
       },
@@ -282,7 +563,7 @@ export class TicketDetalle implements OnInit, OnDestroy {
         this.guardando.set(false);
         if (resp.ok) {
           this.nota.set('');
-          this.cargar();
+          this.cargar(false);
         } else {
           this.error.set(resp.error?.message ?? 'No se pudo actualizar el estado.');
         }
@@ -297,13 +578,13 @@ export class TicketDetalle implements OnInit, OnDestroy {
   }
 
   guardarTexto(): void {
-    if (this.guardandoTexto() || !this.editAsunto().trim()) return;
+    if (this.guardandoTexto()) return;
     this.guardandoTexto.set(true);
     this.error.set('');
-    this.ticketsSrv.editar(this.id, this.editAsunto().trim(), this.editDescripcion().trim()).subscribe({
+    this.ticketsSrv.editar(this.id, this.editCadena1(), this.editCadena2()).subscribe({
       next: (resp) => {
         this.guardandoTexto.set(false);
-        if (resp.ok) this.cargar();
+        if (resp.ok) this.cargar(false);
         else this.error.set(resp.error?.message ?? 'No se pudo guardar la corrección.');
         this.cdr.detectChanges();
       },
@@ -317,27 +598,35 @@ export class TicketDetalle implements OnInit, OnDestroy {
 
   onArchivos(ev: Event): void {
     const input = ev.target as HTMLInputElement;
-    if (!input.files || input.files.length === 0) return;
-    const pdfs = Array.from(input.files).filter(
-      (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'),
-    );
+    const file = input.files && input.files[0];
     input.value = '';
-    if (pdfs.length === 0) {
-      this.error.set('Solo se permiten archivos PDF.');
+    if (!file) return;
+    const esPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!esPdf) {
+      this.avisoArchivo.set('El archivo no es un PDF. Solo se permiten archivos PDF.');
+      this.cdr.detectChanges();
       return;
     }
+    if (file.size > MAX_MB * 1024 * 1024) {
+      this.avisoArchivo.set(
+        `No se puede subir «${file.name}» porque pesa ${this.tamano(file.size)} y el máximo permitido es ${MAX_MB} MB.`,
+      );
+      this.cdr.detectChanges();
+      return;
+    }
+    this.avisoArchivo.set('');
     this.subiendo.set(true);
     this.error.set('');
-    this.ticketsSrv.agregarArchivos(this.id, pdfs).subscribe({
+    this.ticketsSrv.agregarArchivos(this.id, [file]).subscribe({
       next: (resp) => {
         this.subiendo.set(false);
-        if (resp.ok) this.cargar();
-        else this.error.set(resp.error?.message ?? 'No se pudieron subir los archivos.');
+        if (resp.ok) this.cargar(false);
+        else this.avisoArchivo.set(resp.error?.message ?? 'No se pudo subir el archivo.');
         this.cdr.detectChanges();
       },
       error: (err) => {
         this.subiendo.set(false);
-        this.error.set(err?.error?.error?.message ?? 'No hay conexión con el servidor.');
+        this.avisoArchivo.set(err?.error?.error?.message ?? 'No hay conexión con el servidor.');
         this.cdr.detectChanges();
       },
     });
@@ -345,25 +634,34 @@ export class TicketDetalle implements OnInit, OnDestroy {
 
   onReemplazo(ev: Event, a: Archivo): void {
     const input = ev.target as HTMLInputElement;
-    if (!input.files || input.files.length === 0) return;
-    const f = input.files[0];
+    const file = input.files && input.files[0];
     input.value = '';
-    if (f.type !== 'application/pdf' && !f.name.toLowerCase().endsWith('.pdf')) {
-      this.error.set('Solo se permiten archivos PDF.');
+    if (!file) return;
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      this.avisoArchivo.set('El archivo no es un PDF. Solo se permiten archivos PDF.');
+      this.cdr.detectChanges();
       return;
     }
+    if (file.size > MAX_MB * 1024 * 1024) {
+      this.avisoArchivo.set(
+        `No se puede subir «${file.name}» porque pesa ${this.tamano(file.size)} y el máximo permitido es ${MAX_MB} MB.`,
+      );
+      this.cdr.detectChanges();
+      return;
+    }
+    this.avisoArchivo.set('');
     this.reemplazandoId.set(a.id);
     this.error.set('');
-    this.ticketsSrv.reemplazarArchivo(this.id, a.id, f).subscribe({
+    this.ticketsSrv.reemplazarArchivo(this.id, a.id, file).subscribe({
       next: (resp) => {
         this.reemplazandoId.set(null);
-        if (resp.ok) this.cargar();
-        else this.error.set(resp.error?.message ?? 'No se pudo reemplazar el documento.');
+        if (resp.ok) this.cargar(false);
+        else this.avisoArchivo.set(resp.error?.message ?? 'No se pudo reemplazar el documento.');
         this.cdr.detectChanges();
       },
       error: (err) => {
         this.reemplazandoId.set(null);
-        this.error.set(err?.error?.error?.message ?? 'No hay conexión con el servidor.');
+        this.avisoArchivo.set(err?.error?.error?.message ?? 'No hay conexión con el servidor.');
         this.cdr.detectChanges();
       },
     });
@@ -406,6 +704,50 @@ export class TicketDetalle implements OnInit, OnDestroy {
       },
       error: () => {
         this.error.set('No se pudo descargar el archivo.');
+        this.cdr.detectChanges();
+      },
+    });
+  }
+
+  abrirEliminar(): void {
+    this.confirmaPermanente.set(false);
+    this.folioConfirma.set('');
+    this.motivoEliminar.set('');
+    this.errorEliminar.set('');
+    this.mostrarEliminar.set(true);
+  }
+
+  cerrarEliminar(): void {
+    if (this.eliminando()) return;
+    this.mostrarEliminar.set(false);
+  }
+
+  puedeEliminar(t: Ticket): boolean {
+    return (
+      this.confirmaPermanente() &&
+      this.folioConfirma().trim() === t.folio &&
+      this.motivoEliminar().trim().length > 0
+    );
+  }
+
+  confirmarEliminar(t: Ticket): void {
+    if (!this.puedeEliminar(t) || this.eliminando()) return;
+    this.eliminando.set(true);
+    this.errorEliminar.set('');
+    this.ticketsSrv.eliminar(this.id, this.folioConfirma().trim(), this.motivoEliminar().trim()).subscribe({
+      next: (resp) => {
+        this.eliminando.set(false);
+        if (resp.ok) {
+          this.mostrarEliminar.set(false);
+          this.router.navigate(['/tickets']);
+        } else {
+          this.errorEliminar.set(resp.error?.message ?? 'No se pudo eliminar el oficio.');
+        }
+        this.cdr.detectChanges();
+      },
+      error: (err) => {
+        this.eliminando.set(false);
+        this.errorEliminar.set(err?.error?.error?.message ?? 'No hay conexión con el servidor.');
         this.cdr.detectChanges();
       },
     });

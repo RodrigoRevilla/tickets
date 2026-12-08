@@ -1,19 +1,29 @@
 /* You can add global styles to this file, and also import other style files */
 :root {
-  --azul-900: #0f2a43;
-  --azul-700: #164e73;
-  --azul-600: #1b6699;
-  --azul-500: #2d7fb8;
-  --azul-050: #eaf3fa;
+  /* Paleta institucional (guinda / vino de Gobierno) — reutiliza los nombres
+     --azul-* para que todo el sistema adopte el color de una sola vez. */
+  --azul-900: #3f0c21;
+  --azul-700: #4c0f28;
+  --azul-600: #611232;
+  --azul-500: #7c1a41;
+  --azul-050: #faf3f5;
 
-  --tinta: #16222e;
-  --gris-700: #3b4a58;
-  --gris-500: #64748b;
-  --gris-400: #94a3b8;
-  --gris-300: #cbd5e1;
-  --gris-200: #e2e8f0;
-  --gris-100: #f1f5f9;
-  --gris-050: #f8fafc;
+  --guinda: #611232;
+  --guinda-700: #4c0f28;
+  --guinda-200: #e3c9cf;
+  --guinda-050: #faf3f5;
+  --dorado: #a67c3d;
+  --dorado-claro: #c9a24b;
+
+  --tinta: #221019;
+  --gris-700: #4a3a40;
+  --gris-600: #5a5056;
+  --gris-500: #6b6168;
+  --gris-400: #9a909a;
+  --gris-300: #cfc6cb;
+  --gris-200: #e7dfe3;
+  --gris-100: #f4f0f2;
+  --gris-050: #faf8f9;
   --blanco: #ffffff;
 
   --exito: #15803d;
@@ -87,7 +97,7 @@ a:hover { text-decoration: underline; }
 .input:focus, .select:focus, .textarea:focus {
   outline: none;
   border-color: var(--azul-500);
-  box-shadow: 0 0 0 3px rgba(45, 127, 184, 0.18);
+  box-shadow: 0 0 0 3px rgba(97, 18, 50, 0.16);
 }
 .textarea { min-height: 96px; resize: vertical; }
 .ayuda { font-size: 0.8rem; color: var(--gris-500); margin-top: 0.3rem; }

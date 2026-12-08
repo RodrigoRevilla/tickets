@@ -9,6 +9,8 @@ import {
   Paginado,
   FiltrosTicket,
   EstadoTicket,
+  Comentario,
+  GrupoEntrega,
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -36,8 +38,8 @@ export class TicketsService {
     return this.http.get<ApiEnvelope<TicketDetalle>>(`${this.API}/tickets/${id}`);
   }
 
-  editar(id: number, asunto: string, descripcion: string): Observable<ApiEnvelope<Ticket>> {
-    return this.http.patch<ApiEnvelope<Ticket>>(`${this.API}/tickets/${id}`, { asunto, descripcion });
+  editar(id: number, cadena1: string, cadena2: string): Observable<ApiEnvelope<Ticket>> {
+    return this.http.patch<ApiEnvelope<Ticket>>(`${this.API}/tickets/${id}`, { cadena1, cadena2 });
   }
 
   reemplazarArchivo(id: number, archivoId: number, archivo: File): Observable<ApiEnvelope<unknown>> {
@@ -48,18 +50,30 @@ export class TicketsService {
 
   crear(datos: {
     tipoId: number;
-    asunto: string;
-    descripcion: string;
+    cadena1: string;
+    cadena2: string;
     archivos: File[];
   }): Observable<ApiEnvelope<Ticket>> {
     const form = new FormData();
     form.append('tipoId', String(datos.tipoId));
-    form.append('asunto', datos.asunto);
-    form.append('descripcion', datos.descripcion);
+    form.append('cadena1', datos.cadena1);
+    form.append('cadena2', datos.cadena2);
     for (const f of datos.archivos) {
       form.append('archivos', f, f.name);
     }
     return this.http.post<ApiEnvelope<Ticket>>(`${this.API}/tickets`, form);
+  }
+
+  asignar(id: number, asignadoA: number | null): Observable<ApiEnvelope<Ticket>> {
+    return this.http.patch<ApiEnvelope<Ticket>>(`${this.API}/tickets/${id}/asignacion`, { asignadoA });
+  }
+
+  comentarios(id: number): Observable<ApiEnvelope<Comentario[]>> {
+    return this.http.get<ApiEnvelope<Comentario[]>>(`${this.API}/tickets/${id}/comentarios`);
+  }
+
+  comentar(id: number, cuerpo: string): Observable<ApiEnvelope<Comentario[]>> {
+    return this.http.post<ApiEnvelope<Comentario[]>>(`${this.API}/tickets/${id}/comentarios`, { cuerpo });
   }
 
   cambiarEstado(id: number, estado: EstadoTicket, nota: string): Observable<ApiEnvelope<Ticket>> {
@@ -83,5 +97,33 @@ export class TicketsService {
 
   descargar(ticketId: number, archivoId: number): Observable<Blob> {
     return this.http.get(this.urlArchivo(ticketId, archivoId), { responseType: 'blob' });
+  }
+
+  eliminar(id: number, folioConfirmacion: string, motivo: string): Observable<ApiEnvelope<unknown>> {
+    return this.http.request<ApiEnvelope<unknown>>('delete', `${this.API}/tickets/${id}`, {
+      body: { folioConfirmacion, motivo },
+    });
+  }
+
+  entregaPendientes(q: string, oficialiaId: number | null): Observable<ApiEnvelope<GrupoEntrega[]>> {
+    let params = new HttpParams();
+    if (q) params = params.set('q', q);
+    if (oficialiaId) params = params.set('oficialiaId', String(oficialiaId));
+    return this.http.get<ApiEnvelope<GrupoEntrega[]>>(`${this.API}/entrega/pendientes`, { params });
+  }
+
+  entregaRecibidos(q: string, oficialiaId: number | null): Observable<ApiEnvelope<Ticket[]>> {
+    let params = new HttpParams();
+    if (q) params = params.set('q', q);
+    if (oficialiaId) params = params.set('oficialiaId', String(oficialiaId));
+    return this.http.get<ApiEnvelope<Ticket[]>>(`${this.API}/entrega/recibidos`, { params });
+  }
+
+  entregaRecibir(ids: number[]): Observable<ApiEnvelope<{ recibidos: number }>> {
+    return this.http.post<ApiEnvelope<{ recibidos: number }>>(`${this.API}/entrega/recibir`, { ids });
+  }
+
+  entregaDeshacer(id: number): Observable<ApiEnvelope<{ ok: boolean }>> {
+    return this.http.post<ApiEnvelope<{ ok: boolean }>>(`${this.API}/entrega/${id}/deshacer`, {});
   }
 }

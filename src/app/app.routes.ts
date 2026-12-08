@@ -15,6 +15,7 @@ export const routes: Routes = [
       {
         path: 'tickets',
         loadComponent: () => import('./pages/tickets/tickets').then((m) => m.Tickets),
+        canActivate: [rolGuard(['admin', 'oficialia'])],
       },
       {
         path: 'tickets/nuevo',
@@ -22,9 +23,34 @@ export const routes: Routes = [
           import('./pages/nuevo-ticket/nuevo-ticket').then((m) => m.NuevoTicket),
       },
       {
+        path: 'atendidos',
+        loadComponent: () => import('./pages/atendidos/atendidos').then((m) => m.Atendidos),
+        canActivate: [rolGuard(['admin', 'oficialia'])],
+      },
+      {
+        path: 'entrega',
+        loadComponent: () => import('./pages/entrega/entrega').then((m) => m.Entrega),
+        canActivate: [rolGuard(['admin'])],
+      },
+      {
         path: 'tickets/:id',
         loadComponent: () =>
           import('./pages/ticket-detalle/ticket-detalle').then((m) => m.TicketDetalle),
+      },
+      {
+        path: 'curp',
+        loadComponent: () => import('./pages/curp-lista/curp-lista').then((m) => m.CurpLista),
+        canActivate: [rolGuard(['admin', 'curp', 'oficialia'])],
+      },
+      {
+        path: 'curp/nuevo',
+        loadComponent: () => import('./pages/nuevo-curp/nuevo-curp').then((m) => m.NuevoCurp),
+        canActivate: [rolGuard(['oficialia', 'curp'])],
+      },
+      {
+        path: 'curp/:id',
+        loadComponent: () => import('./pages/curp-detalle/curp-detalle').then((m) => m.CurpDetalle),
+        canActivate: [rolGuard(['admin', 'curp', 'oficialia'])],
       },
       {
         path: 'mi-cuenta',
@@ -33,6 +59,11 @@ export const routes: Routes = [
       {
         path: 'oficialias',
         loadComponent: () => import('./pages/oficialias/oficialias').then((m) => m.Oficialias),
+        canActivate: [rolGuard(['admin'])],
+      },
+      {
+        path: 'auditoria',
+        loadComponent: () => import('./pages/auditoria/auditoria').then((m) => m.Auditoria),
         canActivate: [rolGuard(['admin'])],
       },
       {

@@ -42,26 +42,34 @@ import { OficialiasService } from '../../core/oficialias';
             <label for="nusuario">Usuario (acceso)</label>
             <input id="nusuario" class="input" [ngModel]="nUsuario()" (ngModelChange)="nUsuario.set($event)" [disabled]="creando()" />
           </div>
-          <div class="campo" style="margin:0">
-            <label for="nnombre">Nombre completo</label>
-            <input id="nnombre" class="input" [ngModel]="nNombre()" (ngModelChange)="nNombre.set($event)" [disabled]="creando()" />
-          </div>
+          @if (nRol() !== 'oficialia') {
+            <div class="campo" style="margin:0">
+              <label for="nnombre">Nombre completo</label>
+              <input id="nnombre" class="input" [ngModel]="nNombre()" (ngModelChange)="nNombre.set($event)" [disabled]="creando()" />
+            </div>
+          }
           <div class="campo" style="margin:0; min-width:160px">
             <label for="nrol">Rol</label>
-            <select id="nrol" class="select" [ngModel]="nRol()" (ngModelChange)="nRol.set($event)" [disabled]="creando()">
+            <select id="nrol" class="select" [ngModel]="nRol()" (ngModelChange)="onRol($event)" [disabled]="creando()">
               <option value="oficialia">Oficialía</option>
               <option value="admin">Administrador</option>
+              <option value="curp">CURP</option>
             </select>
           </div>
           @if (nRol() === 'oficialia') {
-            <div class="campo" style="margin:0; min-width:200px">
-              <label for="nofic">Oficialía</label>
-              <select id="nofic" class="select" [ngModel]="nOficialiaId()" (ngModelChange)="nOficialiaId.set($event)" [disabled]="creando()">
-                <option [ngValue]="null">Sin asignar</option>
-                @for (o of oficialias(); track o.id) {
-                  <option [ngValue]="o.id">{{ o.nombre }}</option>
+            <div class="campo" style="margin:0; min-width:320px; flex:1 1 320px">
+              <label for="nofic">Oficial (según el padrón)</label>
+              <select id="nofic" class="select" [ngModel]="nOficialiaId()" (ngModelChange)="onOficial($event)" [disabled]="creando()">
+                <option [ngValue]="null">Selecciona al oficial…</option>
+                @for (o of oficialesPadron(); track o.id) {
+                  <option [ngValue]="o.id">{{ o.nombreOficial }} — {{ o.nombre }}</option>
                 }
               </select>
+              <span class="ayuda asignado" [class.oculto]="nOficialiaId() === null">
+                @if (nOficialiaId() !== null) {
+                  Se asignará automáticamente: <strong>{{ nNombre() }}</strong> · {{ oficialiaSelNombre() }}
+                } @else { &nbsp; }
+              </span>
             </div>
           }
         </div>
@@ -93,7 +101,7 @@ import { OficialiasService } from '../../core/oficialias';
               <tr style="cursor:default">
                 <td class="mono negrita">{{ u.usuario }}</td>
                 <td>{{ u.nombre }}</td>
-                <td><span class="badge" [class.badge-abierto]="u.rol === 'admin'" [class.badge-cerrado]="u.rol !== 'admin'">{{ u.rol === 'admin' ? 'Administrador' : 'Oficialía' }}</span></td>
+                <td><span class="badge" [class.badge-abierto]="u.rol === 'admin'" [class.badge-cerrado]="u.rol !== 'admin'">{{ u.rol === 'admin' ? 'Administrador' : u.rol === 'curp' ? 'CURP' : 'Oficialía' }}</span></td>
                 <td class="pequeno">{{ u.rol === 'admin' ? '—' : (u.oficialiaNombre || 'Sin asignar') }}</td>
                 <td>
                   @if (u.activo) { <span class="badge badge-resuelto">Activo</span> }
@@ -119,8 +127,10 @@ import { OficialiasService } from '../../core/oficialias';
     </div>
   `,
   styles: `
-    .alta { display: flex; gap: 1rem; align-items: flex-end; flex-wrap: wrap; }
+    .alta { display: flex; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
     .alta .campo { flex: 1 1 200px; }
+    .asignado { display: block; margin-top: 0.3rem; min-height: 2.4em; line-height: 1.2; }
+    .asignado.oculto { visibility: hidden; }
     .clave { font-family: 'Consolas', ui-monospace, monospace; font-size: 1.05rem; font-weight: 700; background: var(--gris-100); border: var(--linea); padding: 0.4rem 0.8rem; border-radius: var(--radio-sm); letter-spacing: 0.05em; }
   `,
 })
@@ -158,7 +168,49 @@ export class Usuarios implements OnInit {
   }
 
   puedeCrear(): boolean {
-    return this.nUsuario().trim().length > 0 && this.nNombre().trim().length > 0;
+    if (this.nUsuario().trim().length === 0) return false;
+    if (this.nRol() === 'oficialia') return this.nOficialiaId() !== null;
+    return this.nNombre().trim().length > 0;
+  }
+
+  onOficial(id: number | null): void {
+    this.nOficialiaId.set(id);
+    const o = this.oficialias().find((x) => x.id === id);
+    const nombre = o?.nombreOficial ?? '';
+    this.nNombre.set(nombre);
+    this.nUsuario.set(this.sugerirLogin(nombre));
+  }
+
+  private sugerirLogin(nombre: string): string {
+    const limpio = (nombre || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/ñ/gi, 'n')
+      .toLowerCase()
+      .replace(/[^a-z\s]/g, ' ')
+      .trim()
+      .replace(/\s+/g, ' ');
+    if (!limpio) return '';
+    const t = limpio.split(' ');
+    const primerNombre = t[0];
+    let primerApellido = '';
+    if (t.length >= 3) primerApellido = t[t.length - 2];
+    else if (t.length === 2) primerApellido = t[1];
+    return primerApellido ? `${primerNombre}.${primerApellido}` : primerNombre;
+  }
+
+  oficialesPadron(): Oficialia[] {
+    return this.oficialias().filter((o) => o.nombreOficial && o.activo);
+  }
+
+  oficialiaSelNombre(): string {
+    return this.oficialias().find((o) => o.id === this.nOficialiaId())?.nombre ?? '';
+  }
+
+  onRol(r: Rol): void {
+    this.nRol.set(r);
+    this.nNombre.set('');
+    this.nOficialiaId.set(null);
   }
 
   abrirAlta(): void {

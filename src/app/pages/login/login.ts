@@ -10,11 +10,12 @@ import { AuthService } from '../../core/auth';
   template: `
     <div class="marco">
       <div class="card panel">
+        <div class="cinta-oro"></div>
         <div class="marca">
-          <div class="escudo">RC</div>
+          <img class="escudo" src="/logo-oaxaca.png" alt="Gobierno del Estado de Oaxaca" />
           <div>
             <h1>Control de Tickets</h1>
-            <p class="silencio pequeno">Registro Civil del Estado de Oaxaca</p>
+            <p class="silencio pequeno">Registro Civil · Gobierno del Estado de Oaxaca</p>
           </div>
         </div>
 
@@ -50,17 +51,20 @@ import { AuthService } from '../../core/auth';
       min-height: 100dvh;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       gap: 1rem; padding: 1.5rem;
-      background: linear-gradient(160deg, var(--azul-900), var(--azul-700) 55%, var(--azul-600));
+      background: linear-gradient(160deg, var(--guinda-700), var(--guinda) 60%, #7c1a41);
     }
-    .panel { width: 100%; max-width: 380px; padding: 1.75rem; }
-    .marca { display: flex; align-items: center; gap: 0.9rem; margin-bottom: 1.5rem; }
+    .panel { width: 100%; max-width: 380px; padding: 0; overflow: hidden; }
+    .cinta-oro { height: 4px; background: linear-gradient(90deg, var(--dorado) 0%, var(--dorado-claro) 50%, var(--dorado) 100%); }
+    .marca { display: flex; align-items: center; gap: 0.9rem; margin: 1.75rem 1.75rem 1.5rem; }
     .marca h1 { font-size: 1.15rem; margin: 0; }
     .escudo {
-      width: 46px; height: 46px; flex: none; border-radius: 10px;
-      background: var(--azul-600); color: #fff; font-weight: 800; letter-spacing: 0.03em;
-      display: grid; place-items: center; font-size: 1.05rem;
+      width: 54px; height: 54px; flex: none; border-radius: 50%;
+      background: #fff; object-fit: cover; display: block;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.18);
     }
-    .pie { color: #cfe0ef; }
+    .panel .campo, .panel .aviso, .panel > .btn { margin-left: 1.75rem; margin-right: 1.75rem; }
+    .panel > .btn { width: calc(100% - 3.5rem) !important; margin-bottom: 1.75rem; }
+    .pie { color: #e8d2d9; }
   `,
 })
 export class Login {
@@ -90,7 +94,7 @@ export class Login {
           if (this.auth.usuario()?.debeCambiarPassword) {
             this.router.navigate(['/mi-cuenta'], { queryParams: { forzado: 1 } });
           } else {
-            this.router.navigate(['/tickets']);
+            this.router.navigate([this.auth.tieneRol('curp') ? '/curp' : '/tickets']);
           }
         } else {
           this.error.set(resp.error?.message ?? 'No se pudo iniciar sesión.');

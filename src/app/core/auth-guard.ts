@@ -16,7 +16,7 @@ export const rolGuard = (roles: Rol[]): CanActivateFn => {
     const auth = inject(AuthService);
     const router = inject(Router);
     if (auth.tieneRol(...roles)) return true;
-    router.navigate(['/tickets']);
+    router.navigate([auth.tieneRol('curp') ? '/curp' : '/tickets']);
     return false;
   };
 };

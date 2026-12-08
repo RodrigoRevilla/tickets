@@ -9,7 +9,7 @@ export interface ApiError {
   message: string;
 }
 
-export type Rol = 'oficialia' | 'admin';
+export type Rol = 'oficialia' | 'admin' | 'curp';
 
 export interface Usuario {
   id: number;
@@ -28,6 +28,11 @@ export interface TipoTramite {
   clave: string;
   nombre: string;
   activo: boolean;
+  cadenasRequeridas: number;
+  categoria: string;
+  area: 'normal' | 'curp';
+  asuntoSugerido: string;
+  requisitos: string[];
 }
 
 export type EstadoTicket = 'abierto' | 'en_revision' | 'en_correccion' | 'cerrado';
@@ -45,15 +50,31 @@ export interface Ticket {
   tipoId: number;
   tipoNombre: string;
   asunto: string;
-  descripcion: string;
+  cadena1: string;
+  cadena2: string;
+  cadenasRequeridas: number;
   estado: EstadoTicket;
   creadoPorId: number;
   creadoPorNombre: string;
   oficialiaId: number | null;
   oficialiaNombre: string;
+  asignadoA: number | null;
+  asignadoNombre: string;
+  area: 'normal' | 'curp';
+  curp: string;
   creadoEn: string;
   actualizadoEn: string;
   totalArchivos: number;
+  recepcion: 'pendiente' | 'recibido';
+  recibidoEn: string | null;
+  recibidoPorNombre: string;
+}
+
+export interface GrupoEntrega {
+  oficialiaId: number | null;
+  oficialiaNombre: string;
+  total: number;
+  tickets: Ticket[];
 }
 
 export interface Archivo {
@@ -75,10 +96,21 @@ export interface BitacoraEntrada {
   creadoEn: string;
 }
 
+export interface Comentario {
+  id: number;
+  ticketId: number;
+  usuarioId: number;
+  usuarioNombre: string;
+  usuarioRol: Rol;
+  cuerpo: string;
+  creadoEn: string;
+}
+
 export interface TicketDetalle {
   ticket: Ticket;
   archivos: Archivo[];
   bitacora: BitacoraEntrada[];
+  comentarios: Comentario[];
 }
 
 export interface LoginRespuesta {
@@ -111,9 +143,24 @@ export interface PasswordGenerada {
   passwordGenerada: string;
 }
 
+export interface Eliminacion {
+  id: number;
+  ticketId: number;
+  folio: string;
+  tipoNombre: string;
+  area: 'normal' | 'curp';
+  eliminadoPorNombre: string;
+  motivo: string;
+  creadoEn: string;
+}
+
 export interface Oficialia {
   id: number;
   nombre: string;
+  numero: string;
+  telefono: string;
+  correo: string;
+  nombreOficial: string;
   activo: boolean;
   creadoEn: string;
 }
