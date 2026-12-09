@@ -8,6 +8,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { DatePipe } from '@angular/common';
+import * as XLSX from 'xlsx-js-style';
 import { TicketsService } from '../../core/tickets';
 import { OficialiasService } from '../../core/oficialias';
 import { GrupoEntrega, Ticket, Oficialia } from '../../core/models';
@@ -27,6 +28,11 @@ import { GrupoEntrega, Ticket, Oficialia } from '../../core/models';
         Pendientes @if (totalPendientes() > 0) { <span class="cuenta">{{ totalPendientes() }}</span> }
       </button>
       <button class="tab" [class.activo]="vista() === 'recibidos'" (click)="cambiarVista('recibidos')">Recibidos</button>
+      <button class="btn btn-primario btn-sm cerrar-dia" (click)="cerrarDia()" [disabled]="generando()"
+              title="Exporta a Excel la bitácora de los oficios recibidos hoy, agrupados por oficialía">
+        @if (generando()) { <span class="spinner"></span> Generando… }
+        @else { 📊 Cerrar día (Excel) }
+      </button>
     </div>
 
     <div class="card" style="margin:1rem 0 1.25rem">
@@ -139,7 +145,8 @@ import { GrupoEntrega, Ticket, Oficialia } from '../../core/models';
   `,
   styles: `
     .filtros { display: flex; gap: 1rem; align-items: flex-end; flex-wrap: wrap; }
-    .tabs { display: flex; gap: 0.3rem; border-bottom: 2px solid var(--gris-200); }
+    .tabs { display: flex; gap: 0.3rem; border-bottom: 2px solid var(--gris-200); align-items: center; }
+    .cerrar-dia { margin-left: auto; margin-bottom: 0.3rem; }
     .tab { background: none; border: none; padding: 0.6rem 1rem; font: inherit; font-weight: 600; color: var(--gris-500); cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -2px; display: flex; align-items: center; gap: 0.4rem; }
     .tab:hover { color: var(--guinda, #611232); }
     .tab.activo { color: var(--guinda, #611232); border-bottom-color: var(--guinda, #611232); }
@@ -162,6 +169,7 @@ export class Entrega implements OnInit {
   protected oficialiaFiltro = signal<number | null>(null);
   protected cargando = signal(true);
   protected enviando = signal(false);
+  protected generando = signal(false);
   protected error = signal('');
   protected mensaje = signal('');
 
@@ -285,6 +293,147 @@ export class Entrega implements OnInit {
 
   abrir(t: Ticket): void {
     this.router.navigate(['/tickets', t.id]);
+  }
+
+  cerrarDia(): void {
+    this.generando.set(true);
+    this.error.set('');
+    this.mensaje.set('');
+    this.ticketsSrv.entregaRecibidos(this.q().trim(), this.oficialiaFiltro()).subscribe({
+      next: (resp) => {
+        this.generando.set(false);
+        if (!resp.ok || !resp.data) {
+          this.error.set(resp.error?.message ?? 'No se pudo generar el Excel.');
+          this.cdr.detectChanges();
+          return;
+        }
+        const hoy = new Date();
+        const esHoy = (iso: string | null): boolean => {
+          if (!iso) return false;
+          const d = new Date(iso);
+          return (
+            d.getFullYear() === hoy.getFullYear() &&
+            d.getMonth() === hoy.getMonth() &&
+            d.getDate() === hoy.getDate()
+          );
+        };
+        const items = resp.data
+          .filter((t) => esHoy(t.recibidoEn))
+          .sort(
+            (a, b) =>
+              (a.oficialiaNombre || '').localeCompare(b.oficialiaNombre || '') ||
+              a.folio.localeCompare(b.folio),
+          );
+        if (items.length === 0) {
+          this.error.set('No hay oficios recibidos hoy para exportar.');
+          this.cdr.detectChanges();
+          return;
+        }
+        this.exportarBitacora(items, hoy);
+        this.mensaje.set(`Bitácora generada con ${items.length} oficio(s) recibidos hoy.`);
+        this.cdr.detectChanges();
+      },
+      error: (err) => {
+        this.generando.set(false);
+        this.error.set(err?.error?.error?.message ?? 'No hay conexión con el servidor.');
+        this.cdr.detectChanges();
+      },
+    });
+  }
+
+  private exportarBitacora(items: Ticket[], dia: Date): void {
+    const GUINDA = '611232';
+    const CREMA = 'FAF3F5';
+    const linea = { style: 'thin', color: { rgb: 'D9CBD0' } };
+    const borde = { top: linea, bottom: linea, left: linea, right: linea };
+    const headers = ['No.', 'Folio', 'Oficialía', 'Asunto', 'Tipo de trámite', 'Recibido por', 'Fecha y hora'];
+
+    const aoa: (string | number)[][] = [];
+    aoa.push([`Registro Civil de Oaxaca — Bitácora de entrega (${this.fmtFecha(dia)})`]);
+    aoa.push([`Total de oficios recibidos: ${items.length}`]);
+    aoa.push(headers);
+    items.forEach((t, i) =>
+      aoa.push([
+        i + 1,
+        t.folio,
+        t.oficialiaNombre || '—',
+        t.asunto,
+        t.tipoNombre,
+        t.recibidoPorNombre || '—',
+        this.fmtFechaHora(t.recibidoEn),
+      ]),
+    );
+
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    const addr = (r: number, c: number) => XLSX.utils.encode_cell({ r, c });
+    const nc = headers.length;
+
+    ws['!merges'] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: nc - 1 } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: nc - 1 } },
+    ];
+    ws['!cols'] = [{ wch: 5 }, { wch: 16 }, { wch: 26 }, { wch: 34 }, { wch: 26 }, { wch: 20 }, { wch: 17 }];
+    ws['!rows'] = [{ hpt: 24 }, { hpt: 16 }, { hpt: 22 }];
+    ws['!autofilter'] = { ref: `A3:${XLSX.utils.encode_cell({ r: 2 + items.length, c: nc - 1 })}` };
+
+    (ws[addr(0, 0)] as any).s = {
+      font: { bold: true, sz: 14, color: { rgb: 'FFFFFF' } },
+      fill: { fgColor: { rgb: GUINDA } },
+      alignment: { horizontal: 'center', vertical: 'center' },
+    };
+    (ws[addr(1, 0)] as any).s = {
+      font: { italic: true, sz: 10, color: { rgb: GUINDA } },
+      fill: { fgColor: { rgb: CREMA } },
+      alignment: { horizontal: 'center' },
+    };
+    for (let c = 0; c < nc; c++) {
+      (ws[addr(2, c)] as any).s = {
+        font: { bold: true, color: { rgb: 'FFFFFF' } },
+        fill: { fgColor: { rgb: GUINDA } },
+        alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+        border: borde,
+      };
+    }
+    for (let i = 0; i < items.length; i++) {
+      const r = 3 + i;
+      for (let c = 0; c < nc; c++) {
+        const cell = ws[addr(r, c)] as any;
+        if (!cell) continue;
+        cell.s = {
+          border: borde,
+          alignment: { vertical: 'center', horizontal: c === 0 || c === 6 ? 'center' : 'left', wrapText: true },
+          fill: { fgColor: { rgb: i % 2 === 1 ? 'FBF7F8' : 'FFFFFF' } },
+        };
+      }
+    }
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Entrega');
+    const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+    const blob = new Blob([out], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Bitacora_entrega_${this.fechaArchivo(dia)}.xlsx`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  private fmtFecha(d: Date): string {
+    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+  }
+
+  private fechaArchivo(d: Date): string {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  private fmtFechaHora(iso: string | null): string {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    const f = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getFullYear()).slice(2)}`;
+    return `${f} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
   cargar(): void {
